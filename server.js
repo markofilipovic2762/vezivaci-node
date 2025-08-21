@@ -1,14 +1,23 @@
 import express from "express";
 import cors from "cors";
-import net from "net";
+import { SerialPort } from "serialport";
 
 const app = express();
 app.use(cors());
 app.use(express.json());
 
-// IP i port Moxa uređaja
-const MOXA_HOST = "10.21.59.26";
-const MOXA_PORT = 4001;
+// Podesi svoj serijski port ovde (npr. COM1 na Windows ili /dev/ttyUSB0 na Linuxu)
+const serialPath = "COM1"; // promeni prema svom adapteru
+const baudRate = 9600;
+
+// Otvori port
+const port = new SerialPort({ path: serialPath, baudRate: baudRate }, (err) => {
+  if (err) {
+    console.error("Greška pri otvaranju porta:", err.message);
+  } else {
+    console.log(`Serijski port otvoren: ${serialPath}`);
+  }
+});
 
 let currentDisplayTimeout = null;
 let isDisplaying = false;
@@ -21,63 +30,58 @@ app.post("/send", async (req, res) => {
   }
 
   try {
-    // Zaustavi postojeći prikaz
+    // Clear any existing display loop
     if (currentDisplayTimeout) {
       clearTimeout(currentDisplayTimeout);
       currentDisplayTimeout = null;
     }
-    isDisplaying = false;
+    isDisplaying = false; // Signal to stop the current loop
 
-    // Priprema poruke
+    // Add 5 spaces at the start, convert to uppercase
     const paddedStart = " ".repeat(5) + message.toUpperCase();
+
+    // Add 10 spaces at the end for scroll effect
     const fullMsg = paddedStart.padEnd(paddedStart.length + 10, " ");
 
-    // Funkcija za slanje poruke segment po segment
+    // Function to display message chunk by chunk
     const displayMessage = async () => {
       isDisplaying = true;
       const startTime = Date.now();
-      const duration = 60 * 1000; // 60 sekundi
-
-      // Otvori TCP konekciju ka Moxi
-      const client = new net.Socket();
-
-      client.connect(MOXA_PORT, MOXA_HOST, () => {
-        console.log(`Povezano na Moxa ${MOXA_HOST}:${MOXA_PORT}`);
-      });
-
-      client.on("error", (err) => {
-        console.error("Greška pri povezivanju sa Moxa:", err);
-        isDisplaying = false;
-      });
+      const duration = 60 * 1000; // 60 seconds in milliseconds
 
       while (Date.now() - startTime < duration && isDisplaying) {
         for (let i = 0; i <= fullMsg.length - 10 && isDisplaying; i++) {
           const chunk = fullMsg.slice(i, i + 10);
           const formattedChunk = `S${chunk}\r\n`;
 
-          // Šalji na TCP socket
-          client.write(formattedChunk, (err) => {
-            if (err) {
-              console.error("Greška pri slanju:", err);
-            }
+          // Write to port
+          await new Promise((resolve, reject) => {
+            port.write(formattedChunk, (err) => {
+              if (err) {
+                console.error("Greška pri pisanju na port:", err);
+                reject(err);
+              } else {
+                resolve();
+              }
+            });
           });
 
-          // Pauza 300ms
+          // Wait 300ms between chunks
           await new Promise((resolve) => {
             currentDisplayTimeout = setTimeout(resolve, 300);
           });
         }
       }
-
-      client.end();
       isDisplaying = false;
       currentDisplayTimeout = null;
     };
 
+    // Start displaying the message in the background
     displayMessage().catch((err) => {
       console.error("Greška pri slanju poruke:", err);
     });
 
+    // Respond immediately
     res.json({ success: true, message: "Poruka poslata" });
   } catch (err) {
     console.error("Greška pri slanju poruke:", err);
@@ -85,6 +89,7 @@ app.post("/send", async (req, res) => {
   }
 });
 
+// Pokretanje servera
 const PORT = 3001;
 app.listen(PORT, () => {
   console.log(`Backend radi na http://localhost:${PORT}`);
