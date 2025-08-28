@@ -7,7 +7,7 @@ app.use(cors());
 app.use(express.json());
 
 // Podesi svoj serijski port ovde (npr. COM1 na Windows ili /dev/ttyUSB0 na Linuxu)
-const serialPath = "COM1"; // promeni prema svom adapteru
+const serialPath = "COM2"; // promeni prema svom adapteru
 const baudRate = 9600;
 
 // Otvori port
@@ -90,7 +90,7 @@ app.post("/send", async (req, res) => {
 });
 
 // Pokretanje servera
-const PORT = 3001;
-app.listen(PORT, () => {
+const PORT = 5001;
+app.listen(PORT, "0.0.0.0", () => {
   console.log(`Backend radi na http://localhost:${PORT}`);
 });
